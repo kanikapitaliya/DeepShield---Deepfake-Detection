@@ -546,6 +546,7 @@ ARCHITECTURE_HTML = """
     <div style="color:#fbbf24;font-size:0.95rem;font-weight:800;margin-bottom:0.5rem;">Known Limitations</div>
     <ul style="color:#e2e8f0;font-size:0.86rem;line-height:1.75;margin:0;padding-left:1.25rem;">
       <li>Trained on FaceForensics++ (c23); generalization to unseen manipulation methods may vary.</li>
+      <li>Training set class imbalance (~6:1 FAKE:REAL ratio) results in a FAKE-biased prior; out-of-distribution videos are more likely to be classified as FAKE.</li>
       <li>rPPG requires &ge;8 seconds of video and &ge;80% continuous frontal face tracking.</li>
       <li>Heavy video compression, low lighting, or rapid head motion degrades physiological signal quality.</li>
       <li>Grad-CAM maps visualize spatial CNN attention per frame and do not reflect LSTM temporal reasoning.</li>

@@ -3,14 +3,13 @@ src/face_detector.py
 ====================
 Face detection and preprocessing for Model A (ResNeXt50 + LSTM).
 
-Uses OpenCV Haar Cascade (haarcascade_frontalface_default.xml), consistent
-with the training pipeline in notebooks 01/02/03.
-
-For inference on frames passed to Model A:
-  - Detect face with Haar Cascade
-  - Crop central 80% of face region (avoid hair/background)
-  - Resize to 224x224
-  - Apply ImageNet normalization
+Preprocessing matches notebook 01 (01_DeepShield_Preprocessing_v2.ipynb) exactly:
+  - Haar Cascade detection with scaleFactor=1.1, minNeighbors=5, minSize=(40, 40)
+  - Pad outward by 15% of max(face_width, face_height) on each side
+  - Resize padded crop to 224x224
+  - Convert BGR → RGB
+  - Normalize with ImageNet mean/std (float32 / 255 → subtract mean → divide std)
+  - Return CHW float32 tensor
 
 If no face is detected, uses the full frame resized to 224x224.
 """
@@ -50,10 +49,10 @@ def detect_and_crop_face(
     """
     Detect face in a BGR frame using Haar cascade and return a preprocessed crop.
 
-    Strategy from notebook 03:
-      - Detect largest face
-      - Use central 80%×80% region of bounding box (avoids hair/background)
-      - Resize to image_size × image_size
+    Strategy from notebook 01 (crop_face function):
+      - Detect largest face with Haar Cascade (minSize=40)
+      - Pad outward by 15% of max(face_w, face_h) on each side
+      - Resize padded region to image_size × image_size
       - Normalize with ImageNet stats
 
     Args:
@@ -73,18 +72,17 @@ def detect_and_crop_face(
     if detector is not None:
         gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
         faces = detector.detectMultiScale(
-            gray, scaleFactor=1.1, minNeighbors=5, minSize=(60, 60)
+            gray, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40)
         )
         if len(faces) > 0:
             # Largest face by area
             x, y, fw, fh = max(faces, key=lambda b: b[2] * b[3])
-            # Central 80%×55% crop (avoids hair top and chin bottom)
-            x1 = int(x + 0.10 * fw)
-            x2 = int(x + 0.90 * fw)
-            y1 = int(y + 0.10 * fh)
-            y2 = int(y + 0.90 * fh)
-            x1, x2 = max(0, x1), min(w, x2)
-            y1, y2 = max(0, y1), min(h, y2)
+            # Pad outward by 15% of max(fw, fh) — matches notebook 01 crop_face()
+            pad = int(0.15 * max(fw, fh))
+            x1 = max(0, x - pad)
+            y1 = max(0, y - pad)
+            x2 = min(w, x + fw + pad)
+            y2 = min(h, y + fh + pad)
             roi = frame_bgr[y1:y2, x1:x2]
             if roi.size > 0 and roi.shape[0] >= 10 and roi.shape[1] >= 10:
                 crop_rgb = cv2.cvtColor(roi, cv2.COLOR_BGR2RGB)

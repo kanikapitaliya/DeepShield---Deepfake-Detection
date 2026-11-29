@@ -37,3 +37,53 @@ Multimodal Deepfake Detection and Video Forensic Analysis system combining visua
 
 ## Pending Tasks
 - None — UI rescue complete and pushed to `origin/main`.
+
+---
+
+## Phase 5: Inference Debugging & Preprocessing Fix
+
+### Investigation Summary (2026-11-29)
+
+**Problem reported:** Model predicts FAKE for every uploaded video, including genuine recordings.
+
+**Root cause analysis (confirmed):**
+
+1. **LR intercept bias from class imbalance:**
+   - Training set: 35 REAL, 211 FAKE (~6:1 ratio)
+   - `visual_only` pipeline: `intercept_ = 2.578`, `P(FAKE | zero_input) ≈ 0.929`
+   - `hybrid_fusion` pipeline: `intercept_ = 2.602`, `P(FAKE | zero_input) ≈ 0.931`
+   - This means the Model C LogisticRegression classifiers are biased towards FAKE for any input near the origin.
+   - `class_weight='balanced'` adjusts the decision boundary threshold, but does not reduce the intercept magnitude.
+   - This is an inherent property of the trained models, not a bug in inference code.
+
+2. **Preprocessing mismatch confirmed and fixed (critical):**
+   - **Training (notebook 01):** Haar Cascade with `minSize=(40,40)` → pad outward by `15% of max(face_w, face_h)` → resize to 224×224
+   - **Inference (previous code):** Haar Cascade with `minSize=(60,60)` → crop inner 80% of face bbox → resize to 224×224
+   - **This was the opposite strategy** — training expands the crop while inference was shrinking it.
+   - **Fix applied:** `src/face_detector.py` updated to exactly match notebook 01's `crop_face()` function.
+
+### Changes Made
+
+#### `src/face_detector.py` — Preprocessing fix
+- Changed Haar Cascade `minSize` from `(60, 60)` to `(40, 40)` to match notebook 01.
+- Changed crop strategy from "inner 80%" to "15% outward pad" to match notebook 01's `crop_face()`.
+- Updated module docstring and function docstring to reference notebook 01.
+
+#### `src/ui_components.py` — Known Limitations section
+- Added explicit note about FAKE-bias from 6:1 class imbalance in training data.
+- This ensures academic transparency during presentations.
+
+### Architecture Verification (from notebook 02)
+
+| Component | Notebook 02 | Current code | Match |
+|-----------|-------------|--------------|-------|
+| Encoder | `Sequential(*children()[:-1])` | Manual 9-layer Sequential | ✅ Equivalent |
+| LSTM | `input=2048, hidden=256, num_layers=1` | Same | ✅ |
+| Classifier dropout | `0.4` | `0.4` | ✅ |
+| Forward pass flatten | `.flatten(1)` | `.reshape(b, t, 2048)` | ✅ Equivalent |
+| ImageNet norm | mean/std per-frame | Same | ✅ |
+
+### Git commit
+`fix(preprocessing): match face_detector.py exactly to notebook 01 crop_face() strategy`
+
+---
