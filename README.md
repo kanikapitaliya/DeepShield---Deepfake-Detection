@@ -11,7 +11,7 @@ DeepShield is a multimodal video deepfake detection system combining **visual sp
 The inference pipeline processes an uploaded video through three coordinated models:
 1. **Model A (Visual):** Uniformly samples **16 frames**, detects faces with **OpenCV Haar Cascade** (central 80% crop, 224x224), and extracts a 256-dim spatiotemporal embedding via **ResNeXt50-32x4d + LSTM**.
 2. **Model B (Physiological):** Extracts **CHROM-rPPG** pulse signals from facial skin ROIs (requires >=8s duration and >=80% face tracking) and classifies 8 spectral/statistical features using an **ExtraTrees** classifier.
-3. **Model C (Hybrid Fusion):** Fuses the 256-dim visual embedding and 8-dim rPPG vector (264 dims total) via a calibrated **LogisticRegression** pipeline (`hybrid_fusion`). When rPPG quality criteria are not met, the system automatically falls back to Model C's `visual_only` pipeline.
+3. **Model C (Hybrid Fusion):** Fuses the 256-dim visual embedding and 8-dim rPPG vector (264 dims total) via a fitted **LogisticRegression** pipeline (`hybrid_fusion`). When rPPG quality criteria are not met, the system automatically falls back to Model C's `visual_only` pipeline.
 
 ---
 

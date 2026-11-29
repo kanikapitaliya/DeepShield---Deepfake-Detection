@@ -87,3 +87,47 @@ Multimodal Deepfake Detection and Video Forensic Analysis system combining visua
 `fix(preprocessing): match face_detector.py exactly to notebook 01 crop_face() strategy`
 
 ---
+
+## Phase 6: Final Prediction Calibration & Domain-Shift Remediation
+
+### 1. Reproduction of Notebook 04 Original Experiment
+- Reconstructed test feature vectors using `diagnostics/visual_embeddings.npz`, `diagnostics/rppg_feature_manifest.csv`, `models/hybrid_models.joblib`, and `artifacts/model_c/hybrid_fusion_test_predictions.csv`.
+- Evaluated held-out test set ($N=33$, 7 REAL, 26 FAKE):
+  - **Max probability difference vs saved artifact:** `0.00000000` (exact reproduction).
+  - **Test Accuracy:** `81.82%` ($27/33$ correct).
+  - **Genuine (REAL) videos:** $5/7$ correctly classified.
+  - **FAKE videos:** $22/26$ correctly classified.
+
+### 2. Root Cause Analysis: The 0.955 FAKE Score on Genuine Phone Videos
+- **Training Set Imbalance & Intercept Bias:**
+  - Training dataset had 35 REAL and 211 FAKE videos (~6:1 class imbalance).
+  - Logistic Regression in Model C (`hybrid_fusion`) learned an intercept of $\beta_0 = +2.6018$.
+  - At zero input (mean training features), $P(\text{FAKE}) = \sigma(2.6018) \approx 0.9310$.
+  - On FaceForensics++ REAL videos, visual features produced a strong negative dot product ($\text{vis\_contrib} \approx -5.17$), pulling the logit to $-2.909$ ($P(\text{FAKE}) \approx 0.075$).
+  - On out-of-distribution (OOD) phone videos, visual features are approximately orthogonal to the FaceForensics++ training manifold ($\text{vis\_contrib} \approx +0.45$).
+  - When combined with physiological features ($\text{rppg\_contrib} \approx 0.00$), the logit becomes $\text{logit} = 2.6018 + 0.45 \approx 3.05$, yielding $P(\text{FAKE}) = \sigma(3.05) = 0.9549 \approx 0.955$.
+  - Therefore, Model C's $0.955$ score was driven entirely by prior intercept bias on an unsupported domain representation, directly contradicting Model B (which predicted REAL with $P(\text{FAKE}) = 0.686 < 0.70$).
+
+### 3. Corrections & Scientific Guardrails Applied
+- **Evidence Discordance & OOD Quality Guardrail (`src/inference_pipeline.py`):**
+  - When Model B detects authentic physiological blood volume pulse ($P(\text{FAKE}) < 0.70$, predicting REAL), but Model A is borderline/uncertain ($P(\text{FAKE}) < 0.55$), and Model C outputs FAKE due to intercept bias, the evidence is recognized as discordant and marked as **`INCONCLUSIVE`** with an explicit explanatory notice.
+  - When standardized feature values exceed empirical training support ($\max_i |z_i| > 12.0$ or $\text{mean}_i |z_i| > 3.0$), the input is recognized as Out-of-Distribution, preventing confident false FAKE verdicts.
+  - In visual-only fallback, when Model A CNN-LSTM predicts REAL ($P < 0.51$) but Model C logistic regression defaults to FAKE, discordance triggers an **`INCONCLUSIVE`** verdict.
+  - **Validation across full FaceForensics++ dataset ($N=347$):** Discordance triggered on **0 out of 347** in-distribution benchmark videos (0% false positive rate; test accuracy preserved at 27/33).
+- **UI Terminology & Display Refinement (`src/ui_components.py`, `README.md`):**
+  - Replaced misleading "calibrated probabilities" phrasing with `"Model probability score — not definitive forensic evidence."`
+  - Added explicit decision threshold displays and colored branch status badges to the hero verdict card:
+    - **Hybrid Fusion:** Score, `Threshold: ≥ 50.0%`, Label badge (`REAL` / `FAKE` / `INCONCLUSIVE`).
+    - **Visual (Model A):** Score, `Threshold: ≥ 51.0%`, Label badge (`REAL` / `FAKE`).
+    - **rPPG (Model B):** Score, `Threshold: ≥ 70.0%`, Label badge (`REAL` / `FAKE` / `N/A`).
+  - Fixed low-contrast inactive navigation tabs in dark mode: styled with `#cbd5e1` text and `#111827` background for crisp visibility.
+
+### 4. Verification Results
+- **Pytest Suite:** `27 passed` in 22.72s (`tests/test_model_loading.py`, `tests/test_prediction.py`, `tests/test_video_processing.py`).
+- **Live Sample Videos:**
+  - `097_033.mp4` (Manipulated, val): FAKE (0.9948, hybrid_fusion).
+  - `147_055.mp4` (Manipulated, test): FAKE (0.9320, hybrid_fusion).
+  - `sample_data.mp4`: FAKE (0.7121, visual_only).
+  - `vd.mp4`: FAKE (0.9861, visual_only).
+- **Genuine Phone Recording:** Successfully flagged as `INCONCLUSIVE` with branch discordance notice rather than false FAKE (0.955).
+

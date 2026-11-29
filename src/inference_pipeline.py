@@ -189,6 +189,7 @@ class InferencePipeline:
                 rppg_signal = sig_data
 
         # ── 6. Model C: hybrid fusion ─────────────────────────────────────────
+        discordance_note = None
         if self.model_c_bundle is not None:
             if rppg_available:
                 # Full hybrid fusion
@@ -200,9 +201,53 @@ class InferencePipeline:
                 rppg_arr = np.array([rppg_features[c] for c in self.model_c_bundle['feature_columns']['rppg_only']], dtype=np.float64)
                 feat_arr = np.concatenate([visual_embedding, rppg_arr]).reshape(1, -1)
                 prob = float(clf.predict_proba(feat_arr)[0, 1])
-                label = "FAKE" if prob >= thresh else "REAL"
+                candidate_label = "FAKE" if prob >= thresh else "REAL"
                 route = "hybrid_fusion"
                 confidence = prob
+
+                # Feature-distribution / OOD quality check
+                pipe_scaler = clf.named_steps.get('scale')
+                pipe_imputer = clf.named_steps.get('imputer')
+                max_abs_z = 0.0
+                mean_abs_z = 0.0
+                if pipe_scaler is not None and pipe_imputer is not None:
+                    z_scores = pipe_scaler.transform(pipe_imputer.transform(feat_arr))[0]
+                    max_abs_z = float(np.max(np.abs(z_scores)))
+                    mean_abs_z = float(np.mean(np.abs(z_scores)))
+
+                is_ood = (max_abs_z > 12.0) or (mean_abs_z > 3.0)
+
+                # Evidence Discordance Check:
+                # When Model B detects authentic physiological pulse (rppg_label == "REAL"),
+                # but visual artifacts are not confidently detected (visual_prob < 0.55 or visual_label == "REAL"),
+                # yet Model C defaults to FAKE due to linear fusion intercept bias (+2.60).
+                is_discordant = (
+                    rppg_label == "REAL" and
+                    (visual_label == "REAL" or visual_prob < 0.55) and
+                    candidate_label == "FAKE"
+                )
+
+                if is_discordant:
+                    label = "INCONCLUSIVE"
+                    is_fake = False
+                    discordance_note = (
+                        f"Branch Discordance: Model B detects authentic physiological pulse "
+                        f"(P(FAKE)={rppg_prob:.3f} < threshold {MODEL_B_THRESHOLD:.2f}), while Model A visual "
+                        f"score is borderline ({visual_prob:.3f} vs {MODEL_A_THRESHOLD:.2f}). Late fusion logistic regression "
+                        f"defaulted to FAKE ({prob:.3f}) due to training set class-imbalance intercept bias (+2.60). "
+                        f"Because physical branches do not corroborate a deepfake, the verdict is deemed INCONCLUSIVE."
+                    )
+                elif is_ood and candidate_label == "FAKE" and visual_prob < 0.60:
+                    label = "INCONCLUSIVE"
+                    is_fake = False
+                    discordance_note = (
+                        f"Out-of-Distribution Input: Standardized feature values exceed empirical training support "
+                        f"(max |z|={max_abs_z:.1f} > 12.0). Extrapolated fusion score is unreliable. "
+                        f"Forensic verdict is deemed INCONCLUSIVE."
+                    )
+                else:
+                    label = candidate_label
+                    is_fake = label == "FAKE"
 
             else:
                 # Visual-only fallback through Model C
@@ -210,33 +255,49 @@ class InferencePipeline:
                 thresh = self.model_c_bundle['thresholds']['visual_only']
                 feat_arr = visual_embedding.reshape(1, -1)
                 prob = float(clf.predict_proba(feat_arr)[0, 1])
-                label = "FAKE" if prob >= thresh else "REAL"
+                candidate_label = "FAKE" if prob >= thresh else "REAL"
                 route = "visual_only"
                 confidence = prob
+
+                # Check discordance between Model A CNN-LSTM and Model C Logistic Regression:
+                if visual_label == "REAL" and candidate_label == "FAKE":
+                    label = "INCONCLUSIVE"
+                    is_fake = False
+                    discordance_note = (
+                        f"Branch Discordance: Model A CNN-LSTM predicts REAL (P(FAKE)={visual_prob:.3f} < {MODEL_A_THRESHOLD:.2f}), "
+                        f"while Model C visual logistic regression defaulted to FAKE ({prob:.3f}) due to training class-imbalance "
+                        f"intercept (+2.58). Forensic verdict is deemed INCONCLUSIVE."
+                    )
+                else:
+                    label = candidate_label
+                    is_fake = label == "FAKE"
 
         else:
             # No Model C — fall back to raw Model A output
             confidence = visual_prob
             label = visual_label
             route = "visual_only"
-
-        is_fake = label == "FAKE"
+            is_fake = label == "FAKE"
 
         # ── 7. Warnings ───────────────────────────────────────────────────────
-        warning = None
+        face_warning = None
         if faces_detected == 0:
-            warning = (
+            face_warning = (
                 "No faces were detected in this video. The model analyzed full frames "
                 "as a fallback. Results may be less reliable."
             )
         elif faces_detected < NUM_FRAMES * 0.5:
-            warning = (
+            face_warning = (
                 f"Faces detected in only {faces_detected}/{NUM_FRAMES} frames. "
                 "Results may be less reliable."
             )
+
+        rppg_warning = None
         if not rppg_available and rppg_status not in ("not_run",):
-            rppg_note = f" Physiological analysis unavailable ({rppg_status.replace('_', ' ')})."
-            warning = (warning or "") + rppg_note
+            rppg_warning = f"Physiological analysis unavailable ({rppg_status.replace('_', ' ')})."
+
+        warning_parts = [w for w in [face_warning, rppg_warning, discordance_note] if w]
+        warning = " ".join(warning_parts) if warning_parts else None
 
         return InferenceResult(
             label=label,

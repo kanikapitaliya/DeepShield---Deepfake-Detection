@@ -52,6 +52,7 @@ desktop.ini
 # Temp video uploads
 tmp_uploads/
 *.tmp
+diagnostics/
 
 # Large dataset files (never commit)
 *.avi

@@ -43,27 +43,30 @@ html, body, .gradio-container {
     padding-bottom: 0.25rem !important;
 }
 
-.tab-nav button {
+.tab-nav button, button[role="tab"] {
     font-size: 0.95rem !important;
     font-weight: 600 !important;
-    color: #94a3b8 !important;
+    color: #cbd5e1 !important;
+    background: #111827 !important;
+    border: 1px solid #1e293b !important;
+    border-bottom: 2px solid transparent !important;
     padding: 0.65rem 1.35rem !important;
     border-radius: 8px 8px 0 0 !important;
-    border: none !important;
-    border-bottom: 2px solid transparent !important;
-    background: transparent !important;
     transition: all 0.2s ease !important;
 }
 
-.tab-nav button:hover {
-    color: #f8fafc !important;
-    background: rgba(56, 189, 248, 0.08) !important;
+.tab-nav button:hover, button[role="tab"]:hover {
+    color: #ffffff !important;
+    background: #1e293b !important;
+    border-color: #38bdf8 !important;
 }
 
-.tab-nav button.selected {
+.tab-nav button.selected, button[role="tab"].selected, button[role="tab"][aria-selected="true"] {
     color: #38bdf8 !important;
+    border: 1px solid #0284c7 !important;
     border-bottom: 2px solid #38bdf8 !important;
-    background: rgba(56, 189, 248, 0.12) !important;
+    background: rgba(56, 189, 248, 0.16) !important;
+    font-weight: 700 !important;
 }
 
 /* ── Panels, blocks & forms ── */
@@ -197,7 +200,7 @@ EMPTY_VERDICT_HTML = """
   </div>
   <div style="color:#cbd5e1;font-size:0.92rem;max-width:460px;margin:0 auto 1.5rem;line-height:1.55;">
     DeepShield evaluates spatial-temporal facial artifacts alongside physiological pulse signals
-    to produce a calibrated authenticity verdict.
+    to produce an empirical authenticity verdict.
   </div>
   <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.75rem;text-align:left;">
     <div style="background:#111827;border:1px solid #1e293b;border-radius:10px;padding:0.85rem;">
@@ -240,6 +243,17 @@ def _fmt_pct(v: float) -> str:
     return f"{v * 100:.1f}%"
 
 
+def _label_pill(label: str) -> str:
+    if label == "FAKE":
+        return '<span style="background:rgba(239,68,68,0.22);border:1px solid #ef4444;color:#fca5a5;padding:0.15rem 0.55rem;border-radius:999px;font-size:0.7rem;font-weight:700;">FAKE</span>'
+    elif label == "REAL":
+        return '<span style="background:rgba(16,185,129,0.22);border:1px solid #10b981;color:#5eead4;padding:0.15rem 0.55rem;border-radius:999px;font-size:0.7rem;font-weight:700;">REAL</span>'
+    elif label == "INCONCLUSIVE":
+        return '<span style="background:rgba(245,158,11,0.22);border:1px solid #f59e0b;color:#fde047;padding:0.15rem 0.55rem;border-radius:999px;font-size:0.7rem;font-weight:700;">INCONCLUSIVE</span>'
+    else:
+        return f'<span style="background:rgba(148,163,184,0.18);border:1px solid #64748b;color:#cbd5e1;padding:0.15rem 0.55rem;border-radius:999px;font-size:0.7rem;font-weight:700;">{label}</span>'
+
+
 # ---------------------------------------------------------------------------
 # Hero Result Card
 # ---------------------------------------------------------------------------
@@ -276,6 +290,15 @@ def build_verdict_html(result) -> str:
     hybrid_val = _fmt_pct(result.confidence) if result.route == "hybrid_fusion" else "Fallback"
     visual_val = _fmt_pct(result.visual_prob)
     rppg_val = _fmt_pct(result.rppg_prob) if result.rppg_available and result.rppg_prob is not None else "Unavailable"
+
+    # Branch badges and thresholds
+    h_pill = _label_pill(result.label)
+    v_pill = _label_pill(result.visual_label)
+    b_pill = _label_pill(result.rppg_label) if result.rppg_available and result.rppg_label else _label_pill("N/A")
+
+    h_thresh_text = "Threshold: ≥ 50.0%"
+    v_thresh_text = "Threshold: ≥ 51.0%"
+    b_thresh_text = "Threshold: ≥ 70.0%"
 
     warn_html = ""
     if result.warning:
@@ -320,17 +343,29 @@ def build_verdict_html(result) -> str:
       </div>
 
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.75rem;">
-        <div style="background:rgba(13,19,32,0.85);border:1px solid #1e293b;border-radius:10px;padding:0.8rem;text-align:center;">
-          <div style="color:#cbd5e1;font-size:0.74rem;font-weight:600;text-transform:uppercase;">Hybrid Fusion</div>
-          <div style="color:#38bdf8;font-size:1.15rem;font-weight:800;margin-top:0.2rem;">{hybrid_val}</div>
+        <div style="background:rgba(13,19,32,0.85);border:1px solid #1e293b;border-radius:10px;padding:0.85rem 0.8rem;text-align:center;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.35rem;">
+            <span style="color:#cbd5e1;font-size:0.72rem;font-weight:700;text-transform:uppercase;">Hybrid Fusion</span>
+            {h_pill}
+          </div>
+          <div style="color:#38bdf8;font-size:1.25rem;font-weight:800;">{hybrid_val}</div>
+          <div style="color:#94a3b8;font-size:0.72rem;margin-top:0.25rem;font-weight:500;">{h_thresh_text}</div>
         </div>
-        <div style="background:rgba(13,19,32,0.85);border:1px solid #1e293b;border-radius:10px;padding:0.8rem;text-align:center;">
-          <div style="color:#cbd5e1;font-size:0.74rem;font-weight:600;text-transform:uppercase;">Visual (Model A)</div>
-          <div style="color:#f8fafc;font-size:1.15rem;font-weight:800;margin-top:0.2rem;">{visual_val}</div>
+        <div style="background:rgba(13,19,32,0.85);border:1px solid #1e293b;border-radius:10px;padding:0.85rem 0.8rem;text-align:center;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.35rem;">
+            <span style="color:#cbd5e1;font-size:0.72rem;font-weight:700;text-transform:uppercase;">Visual (Model A)</span>
+            {v_pill}
+          </div>
+          <div style="color:#f8fafc;font-size:1.25rem;font-weight:800;">{visual_val}</div>
+          <div style="color:#94a3b8;font-size:0.72rem;margin-top:0.25rem;font-weight:500;">{v_thresh_text}</div>
         </div>
-        <div style="background:rgba(13,19,32,0.85);border:1px solid #1e293b;border-radius:10px;padding:0.8rem;text-align:center;">
-          <div style="color:#cbd5e1;font-size:0.74rem;font-weight:600;text-transform:uppercase;">rPPG (Model B)</div>
-          <div style="color:#2dd4bf;font-size:1.15rem;font-weight:800;margin-top:0.2rem;">{rppg_val}</div>
+        <div style="background:rgba(13,19,32,0.85);border:1px solid #1e293b;border-radius:10px;padding:0.85rem 0.8rem;text-align:center;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.35rem;">
+            <span style="color:#cbd5e1;font-size:0.72rem;font-weight:700;text-transform:uppercase;">rPPG (Model B)</span>
+            {b_pill}
+          </div>
+          <div style="color:#2dd4bf;font-size:1.25rem;font-weight:800;">{rppg_val}</div>
+          <div style="color:#94a3b8;font-size:0.72rem;margin-top:0.25rem;font-weight:500;">{b_thresh_text}</div>
         </div>
       </div>
 
@@ -338,7 +373,7 @@ def build_verdict_html(result) -> str:
 
       <div style="margin-top:0.95rem;padding-top:0.75rem;border-top:1px solid rgba(148,163,184,0.2);
                   color:#cbd5e1;font-size:0.78rem;line-height:1.45;">
-        Confidence is a calibrated model probability, not cryptographic proof of authenticity.
+        Model probability score — not definitive forensic evidence.
       </div>
     </div>
     """
@@ -536,7 +571,7 @@ ARCHITECTURE_HTML = """
     <div style="background:#0d1320;border:1px solid #1e293b;border-top:3px solid #06b6d4;border-radius:12px;padding:1.2rem;">
       <div style="color:#06b6d4;font-size:1rem;font-weight:800;margin-bottom:0.5rem;">Model C — Hybrid Fusion</div>
       <div style="color:#cbd5e1;font-size:0.86rem;line-height:1.55;">
-        Concatenates the 256-D LSTM embedding with the 8-D rPPG vector (264-D) via a calibrated
+        Concatenates the 256-D LSTM embedding with the 8-D rPPG vector (264-D) via a fitted
         Logistic Regression pipeline, with automatic fallback to 256-D visual-only inference.
       </div>
     </div>

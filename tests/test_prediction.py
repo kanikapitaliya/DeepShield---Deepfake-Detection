@@ -79,7 +79,7 @@ class TestEndToEndInferencePipeline:
         pipeline = InferencePipeline(device=torch.device("cpu"))
         result: InferenceResult = pipeline.run(p)
 
-        assert result.label in ("FAKE", "REAL")
+        assert result.label in ("FAKE", "REAL", "INCONCLUSIVE")
         assert 0.0 <= result.confidence <= 1.0
         assert result.route == "visual_only"
         assert result.rppg_available is False
