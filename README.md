@@ -9,9 +9,10 @@
 DeepShield is a multimodal video deepfake detection system combining **visual spatiotemporal deep learning** with **physiological remote photoplethysmography (rPPG)** analysis, deployed as an interactive **Gradio** web application.
 
 The inference pipeline processes an uploaded video through three coordinated models:
-1. **Model A (Visual):** Uniformly samples **16 frames**, detects faces with **OpenCV Haar Cascade** (central 80% crop, 224x224), and extracts a 256-dim spatiotemporal embedding via **ResNeXt50-32x4d + LSTM**.
-2. **Model B (Physiological):** Extracts **CHROM-rPPG** pulse signals from facial skin ROIs (requires >=8s duration and >=80% face tracking) and classifies 8 spectral/statistical features using an **ExtraTrees** classifier.
-3. **Model C (Hybrid Fusion):** Fuses the 256-dim visual embedding and 8-dim rPPG vector (264 dims total) via a fitted **LogisticRegression** pipeline (`hybrid_fusion`). When rPPG quality criteria are not met, the system automatically falls back to Model C's `visual_only` pipeline.
+1. **Model A (Visual):** Uniformly samples **16 frames**, detects faces with **OpenCV Haar Cascade** (15% outward padded crop matching notebook 01, 224x224), and extracts a 256-dim spatiotemporal embedding via **ResNeXt50-32x4d + LSTM**.
+2. **Model B (Physiological Proxy):** Extracts **CHROM-rPPG** pulse signals from facial skin ROIs (requires >=8s duration and >=80% face tracking) and classifies 8 spectral/statistical features using an **ExtraTrees** classifier.
+3. **Model C (Hybrid Fusion):** Fuses the 256-dim visual embedding and 8-dim rPPG vector (264 dims total) via a fitted **LogisticRegression** pipeline (`hybrid_fusion`). The intercept ($\beta_0 = +2.60$) represents the baseline logit at zero standardised features (the empirical training mean), reflecting the decision boundary fitted on the 6:1 class-imbalanced training data ($N=246$, 35 REAL, 211 FAKE). When rPPG quality criteria are not met, the system routes to Model C's `visual_only` fallback.
+4. **Preliminary Reliability Safeguards:** When branch outputs are discordant (e.g. Model B rPPG classifier indicates low fake probability while Model A visual confidence is borderline, but raw linear fusion defaults to FAKE near the baseline logit) or when feature values fall outside empirical training support, the system abstains from a forced binary verdict and outputs **`INCONCLUSIVE`**. The raw model probability score is displayed alongside the specific abstention rationale. Safeguard thresholds were selected using training and validation data only.
 
 ---
 
@@ -105,8 +106,9 @@ py -m pytest tests/ -v
 ---
 
 ## Known Limitations
-- **Academic Prototype:** Trained on FaceForensics++ (c23) subset; confidence scores are model probabilities, not forensic proof of authenticity.
-- **rPPG Constraints:** Physiological analysis requires at least 8 seconds of video and >=80% continuous frontal face tracking; short or heavily occluded videos automatically fall back to visual-only inference.
+- **Academic Prototype:** Trained on FaceForensics++ (c23) subset; confidence scores represent empirical model probability scores, not definitive forensic evidence.
+- **rPPG as Algorithmic Proxy:** Model B's CHROM-rPPG analyzes subtle RGB skin-color variation proxies; it does not verify biological ground-truth pulse or prove living authenticity. Environmental lighting, skin tone, compression, and head movement affect proxy signal quality.
+- **Guardrail Parameter Selection:** All model decision thresholds (Model A: 0.51, Model B: 0.70, Model C: 0.50) and preliminary reliability safeguard parameters (discordance bound $P < 0.55$, OOD threshold $\max |z| > 12.0$) were determined using training and validation data only, without tuning on the held-out test split.
 - **Grad-CAM Scope:** Spatial attention maps reflect the ResNeXt50 encoder's final convolutional layer per frame and do not capture LSTM temporal reasoning.
 
 ---

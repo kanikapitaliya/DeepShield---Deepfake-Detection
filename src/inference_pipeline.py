@@ -30,14 +30,16 @@ class InferenceResult:
     """Full result from the DeepShield 3-model pipeline."""
 
     # ── Overall verdict ──────────────────────────────────────────────────────
-    label: str              # "FAKE" or "REAL"
-    confidence: float       # P(FAKE) ∈ [0, 1]
-    is_fake: bool
+    label: str              # Final guarded verdict: "FAKE" | "REAL" | "INCONCLUSIVE"
+    confidence: float       # Raw model fusion probability score P(FAKE) ∈ [0, 1]
+    is_fake: bool           # True if final guarded verdict is "FAKE"
     route: str              # "hybrid_fusion" | "visual_only" | "error"
+    raw_label: str = ""     # Raw model prediction before safeguards: "FAKE" | "REAL"
+    abstain_reason: Optional[str] = None  # Reason if preliminary safeguard abstains
 
     # ── Model A ──────────────────────────────────────────────────────────────
-    visual_prob: float      # P(FAKE) from Model A direct threshold
-    visual_label: str       # "FAKE" | "REAL"
+    visual_prob: float = 0.0      # P(FAKE) from Model A direct threshold
+    visual_label: str = ""        # "FAKE" | "REAL"
     visual_embedding: Optional[np.ndarray] = None   # 256-dim
 
     # ── Model B ──────────────────────────────────────────────────────────────
@@ -189,7 +191,8 @@ class InferencePipeline:
                 rppg_signal = sig_data
 
         # ── 6. Model C: hybrid fusion ─────────────────────────────────────────
-        discordance_note = None
+        candidate_label = "REAL"
+        abstain_reason = None
         if self.model_c_bundle is not None:
             if rppg_available:
                 # Full hybrid fusion
@@ -217,10 +220,10 @@ class InferencePipeline:
 
                 is_ood = (max_abs_z > 12.0) or (mean_abs_z > 3.0)
 
-                # Evidence Discordance Check:
-                # When Model B detects authentic physiological pulse (rppg_label == "REAL"),
+                # Preliminary Reliability Safeguard (Evidence Discordance Check):
+                # When Model B rPPG classifier yields a low fake probability (rppg_label == "REAL"),
                 # but visual artifacts are not confidently detected (visual_prob < 0.55 or visual_label == "REAL"),
-                # yet Model C defaults to FAKE due to linear fusion intercept bias (+2.60).
+                # yet Model C defaults to FAKE near the baseline logit (+2.60 at zero standardised features).
                 is_discordant = (
                     rppg_label == "REAL" and
                     (visual_label == "REAL" or visual_prob < 0.55) and
@@ -230,20 +233,21 @@ class InferencePipeline:
                 if is_discordant:
                     label = "INCONCLUSIVE"
                     is_fake = False
-                    discordance_note = (
-                        f"Branch Discordance: Model B detects authentic physiological pulse "
-                        f"(P(FAKE)={rppg_prob:.3f} < threshold {MODEL_B_THRESHOLD:.2f}), while Model A visual "
-                        f"score is borderline ({visual_prob:.3f} vs {MODEL_A_THRESHOLD:.2f}). Late fusion logistic regression "
-                        f"defaulted to FAKE ({prob:.3f}) due to training set class-imbalance intercept bias (+2.60). "
-                        f"Because physical branches do not corroborate a deepfake, the verdict is deemed INCONCLUSIVE."
+                    abstain_reason = (
+                        f"Preliminary Reliability Safeguard (Branch Discordance): Model B rPPG classifier yields "
+                        f"low fake probability (P(FAKE)={rppg_prob:.3f} < threshold {MODEL_B_THRESHOLD:.2f}), while Model A visual "
+                        f"score is borderline ({visual_prob:.3f} vs {MODEL_A_THRESHOLD:.2f}). Raw hybrid logistic regression "
+                        f"predicts FAKE ({prob:.3f}) near the baseline logit (+2.60 at zero standardised features). "
+                        f"Because the individual branches do not corroborate a deepfake, the system abstains from a forced binary call."
                     )
                 elif is_ood and candidate_label == "FAKE" and visual_prob < 0.60:
                     label = "INCONCLUSIVE"
                     is_fake = False
-                    discordance_note = (
-                        f"Out-of-Distribution Input: Standardized feature values exceed empirical training support "
-                        f"(max |z|={max_abs_z:.1f} > 12.0). Extrapolated fusion score is unreliable. "
-                        f"Forensic verdict is deemed INCONCLUSIVE."
+                    abstain_reason = (
+                        f"Preliminary Reliability Safeguard (Out-of-Distribution Input): Standardized feature values exceed "
+                        f"empirical training support (max |z|={max_abs_z:.1f} > 12.0). Raw hybrid score ({prob:.3f}) is an "
+                        f"unsupported extrapolation near the baseline logit (+2.60 at zero standardised features). "
+                        f"The system abstains from a forced binary call."
                     )
                 else:
                     label = candidate_label
@@ -259,14 +263,15 @@ class InferencePipeline:
                 route = "visual_only"
                 confidence = prob
 
-                # Check discordance between Model A CNN-LSTM and Model C Logistic Regression:
+                # Preliminary Reliability Safeguard (Visual Branch Discordance):
                 if visual_label == "REAL" and candidate_label == "FAKE":
                     label = "INCONCLUSIVE"
                     is_fake = False
-                    discordance_note = (
-                        f"Branch Discordance: Model A CNN-LSTM predicts REAL (P(FAKE)={visual_prob:.3f} < {MODEL_A_THRESHOLD:.2f}), "
-                        f"while Model C visual logistic regression defaulted to FAKE ({prob:.3f}) due to training class-imbalance "
-                        f"intercept (+2.58). Forensic verdict is deemed INCONCLUSIVE."
+                    abstain_reason = (
+                        f"Preliminary Reliability Safeguard (Visual Branch Discordance): Model A CNN-LSTM predicts REAL "
+                        f"(P(FAKE)={visual_prob:.3f} < {MODEL_A_THRESHOLD:.2f}), while Model C visual logistic regression "
+                        f"fallback predicts FAKE ({prob:.3f}) near the baseline logit (+2.58 at zero standardised features). "
+                        f"The system abstains from a forced binary call."
                     )
                 else:
                     label = candidate_label
@@ -275,9 +280,12 @@ class InferencePipeline:
         else:
             # No Model C — fall back to raw Model A output
             confidence = visual_prob
+            candidate_label = visual_label
             label = visual_label
             route = "visual_only"
             is_fake = label == "FAKE"
+
+        raw_label = candidate_label
 
         # ── 7. Warnings ───────────────────────────────────────────────────────
         face_warning = None
@@ -296,7 +304,7 @@ class InferencePipeline:
         if not rppg_available and rppg_status not in ("not_run",):
             rppg_warning = f"Physiological analysis unavailable ({rppg_status.replace('_', ' ')})."
 
-        warning_parts = [w for w in [face_warning, rppg_warning, discordance_note] if w]
+        warning_parts = [w for w in [face_warning, rppg_warning, abstain_reason] if w]
         warning = " ".join(warning_parts) if warning_parts else None
 
         return InferenceResult(
@@ -304,6 +312,8 @@ class InferencePipeline:
             confidence=confidence,
             is_fake=is_fake,
             route=route,
+            raw_label=raw_label,
+            abstain_reason=abstain_reason,
             visual_prob=visual_prob,
             visual_label=visual_label,
             visual_embedding=visual_embedding,

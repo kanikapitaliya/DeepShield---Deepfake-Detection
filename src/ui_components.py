@@ -200,7 +200,7 @@ EMPTY_VERDICT_HTML = """
   </div>
   <div style="color:#cbd5e1;font-size:0.92rem;max-width:460px;margin:0 auto 1.5rem;line-height:1.55;">
     DeepShield evaluates spatial-temporal facial artifacts alongside physiological pulse signals
-    to produce an empirical authenticity verdict.
+    to produce an empirical model verdict.
   </div>
   <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.75rem;text-align:left;">
     <div style="background:#111827;border:1px solid #1e293b;border-radius:10px;padding:0.85rem;">
@@ -292,7 +292,18 @@ def build_verdict_html(result) -> str:
     rppg_val = _fmt_pct(result.rppg_prob) if result.rppg_available and result.rppg_prob is not None else "Unavailable"
 
     # Branch badges and thresholds
-    h_pill = _label_pill(result.label)
+    raw_label = getattr(result, "raw_label", "") or result.label
+    if result.label == "INCONCLUSIVE":
+        h_pill = f'{_label_pill("INCONCLUSIVE")}'
+        h_extra = f'<div style="color:#94a3b8;font-size:0.7rem;margin-top:0.2rem;">Raw Model Call: <span style="color:#fbbf24;font-weight:700;">{raw_label}</span></div>'
+        score_subtitle = "Raw Model Score"
+        raw_call_html = f'<div style="color:#fbbf24;font-size:0.78rem;font-weight:700;margin-top:0.2rem;">Raw Prediction: {raw_label}</div>'
+    else:
+        h_pill = _label_pill(result.label)
+        h_extra = ""
+        score_subtitle = "Fake Probability Score"
+        raw_call_html = ""
+
     v_pill = _label_pill(result.visual_label)
     b_pill = _label_pill(result.rppg_label) if result.rppg_available and result.rppg_label else _label_pill("N/A")
 
@@ -302,11 +313,16 @@ def build_verdict_html(result) -> str:
 
     warn_html = ""
     if result.warning:
+        is_inconclusive = (result.label == "INCONCLUSIVE")
+        title_text = "Preliminary Safeguard Notice (Verdict Abstained)" if is_inconclusive else "Notice"
         warn_html = f"""
         <div style="background:rgba(245,158,11,0.12);border:1px solid #d97706;border-radius:10px;
-                    padding:0.8rem 1rem;margin-top:0.9rem;text-align:left;">
-          <div style="color:#fbbf24;font-size:0.84rem;font-weight:600;line-height:1.45;">
-            Notice: {result.warning}
+                    padding:0.85rem 1rem;margin-top:0.9rem;text-align:left;">
+          <div style="color:#fbbf24;font-size:0.84rem;font-weight:700;margin-bottom:0.2rem;">
+            {title_text}
+          </div>
+          <div style="color:#fef3c7;font-size:0.82rem;line-height:1.45;">
+            {result.warning}
           </div>
         </div>"""
 
@@ -324,16 +340,20 @@ def build_verdict_html(result) -> str:
       </div>
 
       <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:1rem;margin-top:0.85rem;">
-        <div style="font-size:2.9rem;font-weight:900;color:{accent};letter-spacing:0.02em;line-height:1;">
-          {verdict_text}
+        <div>
+          <div style="font-size:2.9rem;font-weight:900;color:{accent};letter-spacing:0.02em;line-height:1;">
+            {verdict_text}
+          </div>
+          {f'<div style="color:#cbd5e1;font-size:0.82rem;margin-top:0.35rem;font-weight:600;">Preliminary safeguard abstained from raw binary verdict.</div>' if result.label == 'INCONCLUSIVE' else ''}
         </div>
         <div style="text-align:right;">
           <div style="color:#cbd5e1;font-size:0.78rem;font-weight:600;text-transform:uppercase;">
-            Fake Probability Score
+            {score_subtitle}
           </div>
           <div style="color:#f8fafc;font-size:1.75rem;font-weight:800;line-height:1.15;">
             {pct}
           </div>
+          {raw_call_html}
         </div>
       </div>
 
@@ -350,6 +370,7 @@ def build_verdict_html(result) -> str:
           </div>
           <div style="color:#38bdf8;font-size:1.25rem;font-weight:800;">{hybrid_val}</div>
           <div style="color:#94a3b8;font-size:0.72rem;margin-top:0.25rem;font-weight:500;">{h_thresh_text}</div>
+          {h_extra}
         </div>
         <div style="background:rgba(13,19,32,0.85);border:1px solid #1e293b;border-radius:10px;padding:0.85rem 0.8rem;text-align:center;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.35rem;">

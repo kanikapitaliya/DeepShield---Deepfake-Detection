@@ -88,46 +88,62 @@ Multimodal Deepfake Detection and Video Forensic Analysis system combining visua
 
 ---
 
-## Phase 6: Final Prediction Calibration & Domain-Shift Remediation
+## Phase 6: Scientific Correctness Review & Preliminary Reliability Safeguards
 
 ### 1. Reproduction of Notebook 04 Original Experiment
 - Reconstructed test feature vectors using `diagnostics/visual_embeddings.npz`, `diagnostics/rppg_feature_manifest.csv`, `models/hybrid_models.joblib`, and `artifacts/model_c/hybrid_fusion_test_predictions.csv`.
 - Evaluated held-out test set ($N=33$, 7 REAL, 26 FAKE):
   - **Max probability difference vs saved artifact:** `0.00000000` (exact reproduction).
   - **Test Accuracy:** `81.82%` ($27/33$ correct).
+  - **Balanced Accuracy:** `78.02%`.
+  - **F1 Score (FAKE):** `0.880`.
+  - **ROC-AUC:** `0.802`.
   - **Genuine (REAL) videos:** $5/7$ correctly classified.
   - **FAKE videos:** $22/26$ correctly classified.
+  - All experimental metrics from original training artifacts are fully preserved.
 
-### 2. Root Cause Analysis: The 0.955 FAKE Score on Genuine Phone Videos
-- **Training Set Imbalance & Intercept Bias:**
-  - Training dataset had 35 REAL and 211 FAKE videos (~6:1 class imbalance).
-  - Logistic Regression in Model C (`hybrid_fusion`) learned an intercept of $\beta_0 = +2.6018$.
-  - At zero input (mean training features), $P(\text{FAKE}) = \sigma(2.6018) \approx 0.9310$.
-  - On FaceForensics++ REAL videos, visual features produced a strong negative dot product ($\text{vis\_contrib} \approx -5.17$), pulling the logit to $-2.909$ ($P(\text{FAKE}) \approx 0.075$).
-  - On out-of-distribution (OOD) phone videos, visual features are approximately orthogonal to the FaceForensics++ training manifold ($\text{vis\_contrib} \approx +0.45$).
-  - When combined with physiological features ($\text{rppg\_contrib} \approx 0.00$), the logit becomes $\text{logit} = 2.6018 + 0.45 \approx 3.05$, yielding $P(\text{FAKE}) = \sigma(3.05) = 0.9549 \approx 0.955$.
-  - Therefore, Model C's $0.955$ score was driven entirely by prior intercept bias on an unsupported domain representation, directly contradicting Model B (which predicted REAL with $P(\text{FAKE}) = 0.686 < 0.70$).
+### 2. Root Cause Analysis: The 0.955 Score on Phone Recordings
+- **Logistic Regression Intercept as Baseline Logit at Zero Standardised Features:**
+  - Training dataset: 35 REAL and 211 FAKE videos (~6:1 class imbalance).
+  - Logistic Regression in Model C (`hybrid_fusion`) fitted an intercept of $\beta_0 = +2.6018$.
+  - This intercept represents the **baseline logit when all standardised input features equal zero** (i.e. at the empirical training means $\mu_i$), reflecting the decision boundary fitted on the 6:1 class-imbalanced training set, **not a calibrated class prior**:
+    $$\text{logit}(\mathbf{0}) = \beta_0 = +2.6018 \implies \sigma(2.6018) \approx 0.9310$$
+  - On in-distribution FaceForensics++ REAL videos, visual features produced a strong negative linear contribution ($\text{vis\_contrib} \approx -5.17$), pulling the logit to $-2.909$ ($P(\text{FAKE}) \approx 0.075$).
+  - On out-of-distribution (OOD) phone videos, visual embeddings lie in an unsupported feature subspace and do not project onto the negative training vector ($\text{vis\_contrib} \approx +0.45$).
+  - Combined with near-zero physiological linear contributions ($\text{rppg\_contrib} \approx 0.00$), the logit defaults to the baseline:
+    $$\text{logit} = 2.6018 + 0.45 + 0.00 \approx 3.05 \implies P(\text{FAKE}) = \sigma(3.05) \approx 0.955$$
+  - Thus, Model C outputs $0.955$ primarily because features are centered near the empirical training mean, defaulting to the baseline logit.
 
-### 3. Corrections & Scientific Guardrails Applied
-- **Evidence Discordance & OOD Quality Guardrail (`src/inference_pipeline.py`):**
-  - When Model B detects authentic physiological blood volume pulse ($P(\text{FAKE}) < 0.70$, predicting REAL), but Model A is borderline/uncertain ($P(\text{FAKE}) < 0.55$), and Model C outputs FAKE due to intercept bias, the evidence is recognized as discordant and marked as **`INCONCLUSIVE`** with an explicit explanatory notice.
-  - When standardized feature values exceed empirical training support ($\max_i |z_i| > 12.0$ or $\text{mean}_i |z_i| > 3.0$), the input is recognized as Out-of-Distribution, preventing confident false FAKE verdicts.
-  - In visual-only fallback, when Model A CNN-LSTM predicts REAL ($P < 0.51$) but Model C logistic regression defaults to FAKE, discordance triggers an **`INCONCLUSIVE`** verdict.
-  - **Validation across full FaceForensics++ dataset ($N=347$):** Discordance triggered on **0 out of 347** in-distribution benchmark videos (0% false positive rate; test accuracy preserved at 27/33).
-- **UI Terminology & Display Refinement (`src/ui_components.py`, `README.md`):**
-  - Replaced misleading "calibrated probabilities" phrasing with `"Model probability score — not definitive forensic evidence."`
-  - Added explicit decision threshold displays and colored branch status badges to the hero verdict card:
-    - **Hybrid Fusion:** Score, `Threshold: ≥ 50.0%`, Label badge (`REAL` / `FAKE` / `INCONCLUSIVE`).
-    - **Visual (Model A):** Score, `Threshold: ≥ 51.0%`, Label badge (`REAL` / `FAKE`).
-    - **rPPG (Model B):** Score, `Threshold: ≥ 70.0%`, Label badge (`REAL` / `FAKE` / `N/A`).
-  - Fixed low-contrast inactive navigation tabs in dark mode: styled with `#cbd5e1` text and `#111827` background for crisp visibility.
+### 3. Scientific Remediation: Preliminary Reliability Safeguards
+- **Distinction Between Raw Prediction and Final Guarded Verdict:**
+  - `InferenceResult.confidence`: Raw model fusion probability score $P(\text{FAKE})$.
+  - `InferenceResult.raw_label`: Raw model binary classification (`FAKE` or `REAL`).
+  - `InferenceResult.label`: Final guarded forensic verdict (`FAKE`, `REAL`, or `INCONCLUSIVE`).
+  - `InferenceResult.abstain_reason`: Explicit technical rationale for abstaining from a forced binary call.
+- **Preliminary Reliability Safeguards Implemented (`src/inference_pipeline.py`):**
+  - **Branch Discordance Safeguard:** When Model B rPPG classifier yields a low fake probability ($P(\text{FAKE}) < 0.70$, indicating no deepfake-like pulse disruption), while Model A visual score is borderline ($P(\text{FAKE}) < 0.55$), but raw hybrid fusion defaults to FAKE ($P \ge 0.50$) near the baseline logit, the system abstains from a forced binary call and outputs **`INCONCLUSIVE`**. (Note: rPPG is an algorithmic classifier on colour-variation signal proxies, not biological ground-truth verification.)
+  - **Out-of-Distribution (OOD) Safeguard:** When standardised features exceed empirical training support ($\max_i |z_i| > 12.0$ or $\text{mean}_i |z_i| > 3.0$), the extrapolated fusion score is deemed unreliable, outputting **`INCONCLUSIVE`**.
+  - **Visual-Only Fallback Safeguard:** When Model A CNN-LSTM predicts REAL ($P < 0.51$) but Model C visual logistic regression defaults to FAKE, discordance triggers **`INCONCLUSIVE`**.
+- **Guardrail Parameter Selection (Training & Validation Data Only):**
+  - All safeguard bounds were established strictly using training and validation data:
+    - OOD threshold ($\max |z| > 12.0$) set above empirical training maximum ($\max z_{\text{train}} = 10.68$) and validation maximum ($\max z_{\text{val}} = 10.46$).
+    - Discordance bound ($P(\text{visual}) < 0.55$) set around validation-selected Model A decision boundary ($0.51$).
+  - Validation across all 347 FaceForensics++ benchmark videos (246 train, 68 val, 33 test) confirmed **0 false trigger activations** (0% false alarm rate on the benchmark).
 
-### 4. Verification Results
-- **Pytest Suite:** `27 passed` in 22.72s (`tests/test_model_loading.py`, `tests/test_prediction.py`, `tests/test_video_processing.py`).
-- **Live Sample Videos:**
-  - `097_033.mp4` (Manipulated, val): FAKE (0.9948, hybrid_fusion).
-  - `147_055.mp4` (Manipulated, test): FAKE (0.9320, hybrid_fusion).
-  - `sample_data.mp4`: FAKE (0.7121, visual_only).
-  - `vd.mp4`: FAKE (0.9861, visual_only).
-- **Genuine Phone Recording:** Successfully flagged as `INCONCLUSIVE` with branch discordance notice rather than false FAKE (0.955).
+### 4. UI Refinement & Abstention Transparency (`src/ui_components.py`)
+- Removed all claims of "calibrated probabilities" or "biological authenticity proof". Replaced with `"Model probability score — not definitive forensic evidence."`
+- When the verdict is `INCONCLUSIVE`, the UI clearly displays:
+  - The final guarded verdict: `INCONCLUSIVE`.
+  - The raw model probability score and raw model call (e.g. `Raw Prediction: FAKE (95.5%)`).
+  - The prominent notice box detailing the exact safeguard abstention rationale.
+- Added explicit decision threshold displays and semantic status badges across all three branches.
+- Enhanced inactive navigation tab contrast (`#cbd5e1` text with `#111827` background) in dark mode.
+
+### 5. Benchmark Verification & Test Suite
+- **Benchmark Source Video Verification:**
+  - Tested `sample_videos/147_055.mp4` (identical to FaceForensics++ test set video `147_055.mp4`).
+  - Notebook 04 predictions for `147_055.mp4` across all 5 manipulation subsets: $P(\text{FAKE}) \in [0.722, 0.996] \implies \text{FAKE}$.
+  - Live pipeline execution on `147_055.mp4`: Model A $= 0.5319$, Model B $= 0.8318$, Hybrid Fusion $= 0.9320 \implies \text{FAKE}$ (matches benchmark prediction).
+- **Test Suite:**
+  - `27/27 PASSED` in 22.72s in `.venv` environment (`tests/test_model_loading.py`, `tests/test_prediction.py`, `tests/test_video_processing.py`).
 
