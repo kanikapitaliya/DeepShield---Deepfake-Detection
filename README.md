@@ -577,22 +577,22 @@ Uploaded videos are not used to retrain the models.
 
 <div align="center">
 
-<img src="docs/images/real-detection.png" width="95%"
-alt="DeepShield genuine video detection"/>
+<img width="1725" height="885" alt="image" src="https://github.com/user-attachments/assets/088240a0-d576-4372-b1fc-12bf9f9a3dc2" />
+
 
 *REAL verdict — multimodal inference.*
 
 <br>
 
-<img src="docs/images/fake-detection.png" width="95%"
-alt="DeepShield manipulated video detection"/>
+<img width="1730" height="766" alt="image" src="https://github.com/user-attachments/assets/72528e1a-d06e-4acb-bb3a-654ba69324bf" />
+
 
 *FAKE verdict — multimodal inference.*
 
 <br>
 
-<img src="docs/images/inconclusive-detection.png" width="95%"
-alt="DeepShield inconclusive verdict"/>
+<img width="1727" height="755" alt="image" src="https://github.com/user-attachments/assets/bfa52f15-2cd2-45ff-b7a4-f10859d968c6" />
+
 
 *INCONCLUSIVE verdict — transparent uncertainty handling.*
 
@@ -602,15 +602,15 @@ alt="DeepShield inconclusive verdict"/>
 
 <div align="center">
 
-<img src="docs/images/visual-forensics.png" width="95%"
-alt="DeepShield visual forensic analysis"/>
+<img width="1730" height="871" alt="image" src="https://github.com/user-attachments/assets/4e41dc8c-a0db-4c5b-940b-00c39b9cad2c" />
+
 
 *Sampled video frames, facial regions and encoder activation overlays.*
 
 <br>
 
-<img src="docs/images/physiological-analysis.png" width="95%"
-alt="DeepShield physiological signal analysis"/>
+<img width="1728" height="897" alt="image" src="https://github.com/user-attachments/assets/0aaa5d75-0d6f-467c-955e-d8e2f365d9db" />
+
 
 *CHROM-rPPG waveform, spectral analysis and extracted features.*
 
