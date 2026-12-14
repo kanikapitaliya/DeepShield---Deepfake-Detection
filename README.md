@@ -573,6 +573,50 @@ The application performs inference using saved model parameters.
 Uploaded videos are not used to retrain the models.
 
 ---
+### Application Preview
+
+<div align="center">
+
+<img src="docs/images/real-detection.png" width="95%"
+alt="DeepShield genuine video detection"/>
+
+*REAL verdict — multimodal inference.*
+
+<br>
+
+<img src="docs/images/fake-detection.png" width="95%"
+alt="DeepShield manipulated video detection"/>
+
+*FAKE verdict — multimodal inference.*
+
+<br>
+
+<img src="docs/images/inconclusive-detection.png" width="95%"
+alt="DeepShield inconclusive verdict"/>
+
+*INCONCLUSIVE verdict — transparent uncertainty handling.*
+
+</div>
+
+### Visual and Physiological Forensics
+
+<div align="center">
+
+<img src="docs/images/visual-forensics.png" width="95%"
+alt="DeepShield visual forensic analysis"/>
+
+*Sampled video frames, facial regions and encoder activation overlays.*
+
+<br>
+
+<img src="docs/images/physiological-analysis.png" width="95%"
+alt="DeepShield physiological signal analysis"/>
+
+*CHROM-rPPG waveform, spectral analysis and extracted features.*
+
+</div>
+
+---
 
 ## How DeepShield Differs from Existing Approaches
 
